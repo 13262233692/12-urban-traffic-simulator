@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using TrafficSimulator.Optimization;
 
 namespace TrafficSimulator.Core
 {
@@ -8,6 +10,7 @@ namespace TrafficSimulator.Core
         public GameObject GameObject;
         public Transform Transform;
         public Vector3 Position;
+        public Vector3 PreviousPosition;
         public Vector3 Velocity;
         public float Speed;
         public float MaxSpeed = 33.33f;
@@ -35,5 +38,12 @@ namespace TrafficSimulator.Core
 
         public int GridCellX;
         public int GridCellY;
+
+        public List<GridCell> OccupiedCells = new List<GridCell>();
+
+        public bool InCollision;
+        public int CollisionCooldownFrames;
+
+        public Vector3 ProposedPosition;
     }
 }
