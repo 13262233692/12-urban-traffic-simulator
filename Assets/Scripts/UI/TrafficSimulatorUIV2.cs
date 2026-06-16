@@ -19,6 +19,10 @@ namespace TrafficSimulator.UI
         private Button _stressTestBtn;
         private Toggle _ccdToggle;
         private Text _stressStatusText;
+        private Text _rlStatsText;
+        private Toggle _rlToggle;
+        private Toggle _trainingToggle;
+        private Dropdown _signalModeDropdown;
 
         private bool _stressTestActive = false;
         private int _stressTestTarget = 0;
@@ -62,7 +66,7 @@ namespace TrafficSimulator.UI
             pr.anchorMax = new Vector2(0, 1);
             pr.pivot = new Vector2(0, 1);
             pr.anchoredPosition = new Vector2(12, -12);
-            pr.sizeDelta = new Vector2(320, 280);
+            pr.sizeDelta = new Vector2(360, 410);
 
             _titleText = CreateText("═══════════ TRAFFIC SIM V2 ═══════════", _panel.transform,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1),
@@ -87,6 +91,24 @@ namespace TrafficSimulator.UI
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1),
                 new Vector2(12, -238), new Vector2(-24, 30), 12, FontStyle.Bold,
                 new Color(0.4f, 1f, 0.6f), TextAnchor.UpperLeft);
+
+            CreateText("─── RL ADAPTIVE LIGHTS ───", _panel.transform,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -272), new Vector2(0, 20), 12, FontStyle.Bold,
+                new Color(0.3f, 0.9f, 1f), TextAnchor.UpperCenter);
+
+            _rlStatsText = CreateText("", _panel.transform,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1),
+                new Vector2(12, -294), new Vector2(-24, 70), 12, FontStyle.Normal,
+                new Color(0.7f, 0.95f, 1f), TextAnchor.UpperLeft);
+
+            _rlToggle = CreateToggle("Enable Adaptive RL", _panel.transform,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1),
+                new Vector2(12, -358), new Vector2(-24, 22), true, OnRLToggled);
+
+            _trainingToggle = CreateToggle("Training Mode", _panel.transform,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1),
+                new Vector2(180, -358), new Vector2(-24, 22), true, OnTrainingToggled);
         }
 
         private void CreateBottomToolbar()
@@ -325,6 +347,26 @@ namespace TrafficSimulator.UI
                         $"  Target: {_stressTestTarget} vehicles";
                 }
             }
+
+            if (_rlStatsText != null)
+            {
+                var mgr = FindAdaptiveManager();
+                if (mgr != null)
+                {
+                    float wait = mgr.GlobalAvgWait;
+                    string waitColor = wait > 60 ? "#ff5555" : wait > 30 ? "#ffaa00" : "#55ff88";
+                    float reward = mgr.GlobalAvgReward;
+                    string rewColor = reward > 0 ? "#55ff88" : "#ff8855";
+                    _rlStatsText.text =
+                        $"  Avg Wait:   <b><color={waitColor}>{wait:F1}s</color></b>  Queue: {mgr.GlobalQueue}\n" +
+                        $"  Avg Reward: <b><color={rewColor}>{reward:F2}</color></b>  Updates: {mgr.TotalUpdates}\n" +
+                        $"  RL Lights:  {mgr.ActiveRLLights}  Mode: {Simulator.DefaultSignalMode}";
+                }
+                else
+                {
+                    _rlStatsText.text = "  RL system not active";
+                }
+            }
         }
 
         private int _CountSegments()
@@ -402,6 +444,36 @@ namespace TrafficSimulator.UI
             {
                 var vm = FindObjectOfType<VehicleManagerV2>();
                 if (vm != null) vm.MaxVehicles = result;
+            }
+        }
+
+        private RL.AdaptiveTrafficLightManager FindAdaptiveManager()
+        {
+            var field = typeof(TrafficSimulatorMainV2).GetField("_adaptiveTLManager",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (field == null || Simulator == null) return null;
+            return field.GetValue(Simulator) as RL.AdaptiveTrafficLightManager;
+        }
+
+        private void OnRLToggled(bool value)
+        {
+            if (Simulator != null)
+            {
+                Simulator.EnableAdaptiveTrafficLights = value;
+                var mgr = FindAdaptiveManager();
+                if (mgr != null && _trainingToggle != null)
+                {
+                    mgr.SetTraining(_trainingToggle.isOn);
+                }
+            }
+        }
+
+        private void OnTrainingToggled(bool value)
+        {
+            var mgr = FindAdaptiveManager();
+            if (mgr != null)
+            {
+                mgr.SetTraining(value);
             }
         }
     }

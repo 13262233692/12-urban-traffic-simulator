@@ -5,6 +5,8 @@ using TrafficSimulator.Rendering;
 using TrafficSimulator.VehicleLogic;
 using TrafficSimulator.Traffic;
 using TrafficSimulator.Optimization;
+using TrafficSimulator.RL;
+using TrafficSimulator.DebugTools;
 using System.Collections.Generic;
 
 namespace TrafficSimulator
@@ -27,6 +29,13 @@ namespace TrafficSimulator
         [Header("Performance & CCD")]
         public float SpatialGridCellSize = 30f;
         public bool EnableCCD = true;
+
+        [Header("Reinforcement Learning")]
+        public bool EnableAdaptiveTrafficLights = true;
+        public bool EnableRLTraining = true;
+        public float RLDecisionInterval = 2.0f;
+        public SignalControlMode DefaultSignalMode = SignalControlMode.QLearning;
+        public bool ShowRLStats = true;
 
         [Header("Stress Test")]
         public bool AutoStressTest = false;
@@ -54,12 +63,14 @@ namespace TrafficSimulator
         private SpatialGridV2 _spatialGrid;
         private VehicleManagerV2 _vehicleManager;
         private TrafficLightManager _trafficLightManager;
+        private AdaptiveTrafficLightManager _adaptiveTLManager;
 
         private GameObject _roadObject;
         private GameObject _vehiclesParent;
         private GameObject _trafficLightsParent;
         private GameObject _groundPlane;
         private GameObject _debugParent;
+        private RLDebugVisualizer _rlDebugVisualizer;
 
         private float _fpsTimer;
         private int _fpsCount;
@@ -78,6 +89,7 @@ namespace TrafficSimulator
             InitializeNetwork();
             InitializeSpatialGrid();
             InitializeTrafficLights();
+            InitializeAdaptiveTrafficLights();
             InitializeVehicles();
             InitializeGround();
             InitializeDebugVisuals();
@@ -88,7 +100,7 @@ namespace TrafficSimulator
                 _vehicleManager.MaxVehicles = StressTestTargetVehicles;
             }
 
-            Debug.Log("Traffic Simulator V2 initialized with CCD enabled!");
+            Debug.Log("Traffic Simulator V2 initialized with CCD and RL adaptive lights!");
         }
 
         private void InitializeMaterials()
@@ -219,6 +231,27 @@ namespace TrafficSimulator
             _trafficLightManager.InitializeTrafficLights();
         }
 
+        private void InitializeAdaptiveTrafficLights()
+        {
+            if (!EnableAdaptiveTrafficLights) return;
+
+            _adaptiveTLManager = new AdaptiveTrafficLightManager(_roadNetwork, _spatialGrid);
+            _adaptiveTLManager.Init(DefaultSignalMode == SignalControlMode.QLearning);
+            _adaptiveTLManager.SetInterval(RLDecisionInterval);
+            _adaptiveTLManager.SetTraining(EnableRLTraining);
+
+            _adaptiveTLManager.OnStep += (lightId, action, reward) =>
+            {
+            };
+
+            _adaptiveTLManager.OnSwitch += (lightId, nextPhase) =>
+            {
+            };
+
+            Debug.Log($"[Main] Adaptive traffic lights initialized. " +
+                      $"Mode: {DefaultSignalMode}, Training: {EnableRLTraining}");
+        }
+
         private void InitializeVehicles()
         {
             _vehiclesParent = new GameObject("Vehicles");
@@ -247,6 +280,13 @@ namespace TrafficSimulator
         private void InitializeDebugVisuals()
         {
             _debugParent = new GameObject("DebugVisuals");
+
+            if (EnableAdaptiveTrafficLights && ShowRLStats)
+            {
+                _rlDebugVisualizer = _debugParent.AddComponent<RLDebugVisualizer>();
+                _rlDebugVisualizer.ShowRLPanel = ShowRLStats;
+                _rlDebugVisualizer.SetAdaptiveManager(_adaptiveTLManager, _roadNetwork);
+            }
         }
 
         void Update()
@@ -254,6 +294,10 @@ namespace TrafficSimulator
             float dt = Time.deltaTime;
 
             _trafficLightManager.UpdateTrafficLights(dt);
+            if (_adaptiveTLManager != null)
+            {
+                _adaptiveTLManager.Update(dt);
+            }
             _vehicleManager.UpdateVehicles(dt);
 
             if (ShowFPS)
@@ -288,13 +332,14 @@ namespace TrafficSimulator
                 _guiStyle.wordWrap = true;
             }
 
-            if (!ShowFPS && !ShowStats && !ShowCollisionDebug) return;
+            if (!ShowFPS && !ShowStats && !ShowCollisionDebug && !ShowRLStats) return;
 
-            int panelWidth = 300;
+            int panelWidth = 320;
             int panelHeight = 24;
             if (ShowFPS) panelHeight += 22;
             if (ShowStats) panelHeight += 130;
             if (ShowCollisionDebug) panelHeight += 90;
+            if (ShowRLStats && _adaptiveTLManager != null) panelHeight += 130;
 
             GUILayout.BeginArea(new Rect(10, 10, panelWidth, panelHeight));
             GUILayout.BeginVertical("box");
@@ -330,6 +375,20 @@ namespace TrafficSimulator
                 GUILayout.Label($"  CCD Total Resolutions:  {_vehicleManager.TotalCollisionResolutions}", _guiStyle);
                 GUILayout.Label($"  Grid Size: {_spatialGrid?.GridSizeX ?? 0} x {_spatialGrid?.GridSizeY ?? 0}", _guiStyle);
                 GUILayout.Label($"  CCD: {(EnableCCD ? "<color=#00ff00>ACTIVE</color>" : "<color=#888888>OFF</color>")}", _guiStyle);
+            }
+
+            if (ShowRLStats && _adaptiveTLManager != null)
+            {
+                GUILayout.Space(4);
+                GUILayout.Label("─ ─ ─  RL ADAPTIVE LIGHTS  ─ ─ ─", _guiStyle);
+                GUILayout.Label($"  Mode:  {DefaultSignalMode}", _guiStyle);
+                GUILayout.Label($"  RL Lights: {_adaptiveTLManager.ActiveRLLights}", _guiStyle);
+                GUILayout.Label($"  Avg Wait:  {_adaptiveTLManager.GlobalAvgWait:F1} s", _guiStyle);
+                GUILayout.Label($"  Total Queue: {_adaptiveTLManager.GlobalQueue} vehicles", _guiStyle);
+                GUILayout.Label($"  Avg Reward: {_adaptiveTLManager.GlobalAvgReward:F2}", _guiStyle);
+                GUILayout.Label($"  Q-Learning Updates: {_adaptiveTLManager.TotalUpdates}", _guiStyle);
+                string trainingStatus = _adaptiveTLManager.IsTraining() ? "<color=#00ff00>TRAINING</color>" : "<color=#ffff00>EVAL</color>";
+                GUILayout.Label($"  Status: {trainingStatus}", _guiStyle);
             }
 
             GUILayout.EndVertical();
